@@ -68,7 +68,44 @@ const Geo = (() => {
       }
       while (b < BANDAS.length) banda[b++][k] = max;
     }
-    return { o, h0, acum, banda };
+    return { o, h0, acum, banda, filos: filos(acum) };
+  }
+  // Filos: bordes de montaña donde el terreno se esconde y vuelve a aparecer más lejos.
+  // Devuelve cadenas [{ k0, a:[ángulos], d:[distancias], peso }] seguidas a lo largo del giro.
+  function filos(acum) {
+    const M = pasos.length, vivas = [], todas = [], porRumbo = [];
+    for (let k = 0; k < N; k++) {
+      const L = []; let ini = 0;
+      for (let m = 1; m < M; m++) if (acum[k * M + m] > acum[k * M + m - 1] + 1e-4) {
+        const d = pasos[ini], hueco = pasos[m] - d;
+        if (d > 800 && hueco > Math.max(400, d * .08)) L.push({ d, a: acum[k * M + ini], hueco });
+        ini = m;
+      }
+      porRumbo.push(L);
+    }
+    for (let k = 0; k < N; k++) {
+      const libres = new Set(porRumbo[k]);
+      for (let i = vivas.length - 1; i >= 0; i--) {
+        const c = vivas[i], u = c.d.length - 1; let mejor = null, dm = 1;
+        for (const q of libres) {
+          const e = Math.abs(Math.log(q.d / c.d[u])) / .15 + Math.abs(q.a - c.a[u]) / .8;
+          if (e < dm) { dm = e; mejor = q; }
+        }
+        if (mejor) { c.a.push(mejor.a); c.d.push(mejor.d); c.peso += Math.log(1 + mejor.hueco / 400); libres.delete(mejor); }
+        else vivas.splice(i, 1);
+      }
+      for (const q of libres) { const c = { k0: k, a: [q.a], d: [q.d], peso: Math.log(1 + q.hueco / 400) }; vivas.push(c); todas.push(c); }
+    }
+    return todas.filter(c => c.a.length >= 8).sort((a, b) => b.peso - a.peso);
+  }
+  // Los filos más marcados, sin pasar de "max" en ningún rumbo
+  function escoger(lista, max) {
+    const uso = new Uint8Array(N);
+    return lista.filter(c => {
+      for (let i = 0; i < c.a.length; i++) if (uso[(c.k0 + i) % N] >= max) return false;
+      for (let i = 0; i < c.a.length; i++) uso[(c.k0 + i) % N]++;
+      return true;
+    });
   }
   // ¿El relieve intermedio tapa el punto?
   function visible(rel, az, d, ang, tol) {
@@ -149,7 +186,7 @@ const Geo = (() => {
     const v = pts.filter(p => p.ve);
     return { pts, sale: v[0], pone: v[v.length - 1] };
   }
-  return { giroEntre, corto, girar, sol, horizonte, recorrido, RAD, Z, N, BANDAS, tiles, mod, dist, azimut, destino, angulo, altura, teselas, barrer, visible,
+  return { filos, escoger, giroEntre, corto, girar, sol, horizonte, recorrido, RAD, Z, N, BANDAS, tiles, mod, dist, azimut, destino, angulo, altura, teselas, barrer, visible,
     ejesSensor, ejesManual, proyectar, rumbo };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;

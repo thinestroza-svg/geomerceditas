@@ -26,4 +26,11 @@ for(const [m,max,lado,sale] of [[5,72.8,0,66.4],[11,60.3,180,113.6]]){
  near(top.el,max,.15);A(Math.abs(((top.az-lado+540)%360)-180)<4,top.az);near(R.sale.az,sale,.6);
  const f=x=>new Date(x-5*36e5).toISOString().slice(11,16);console.log(m+1,'sale',f(R.sale.ms),'cenit',f(top.ms),'pone',f(R.pone.ms));}
 // con el muro al este, el sol sale más tarde que por el oeste llano
+// Filos: dos cordones circulares (1300 m a 5 km, 1800 m a 15 km) y otro detrás más alto
+const Tt=(d)=>d>5000&&d<5600?1300:d>15000&&d<16000?1950:d>40000&&d<42000?5200:1000;
+for(const [x,y] of G.teselas(o,61000)){const t=new Float32Array(65536);for(let j=0;j<256;j++)for(let i=0;i<256;i++){const n=256*1024,lon=(x*256+i+.5)/n*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*(y*256+j+.5)/n)))*180/Math.PI;t[j*256+i]=Tt(G.dist(o,{lat,lon}))}G.tiles.set(x+'/'+y,t)}
+const rr=G.barrer(o),fi=G.escoger(rr.filos,3),uso=new Array(720).fill(0);for(const c of fi)c.a.forEach((_,i)=>uso[(c.k0+i)%720]++);
+console.log('filos',fi.length,'por rumbo',Math.min(...uso),Math.max(...uso),fi.slice(0,2).map(c=>[c.a.length,Math.round(c.d[0]),c.a[0].toFixed(2)]));
+A(Math.max(...uso)<=3);A(uso.filter(u=>u>=2).length>700);
+A(G.escoger(rr.filos,1).every((c,_,L)=>L.length>0));A.equal(G.escoger(rr.filos,0).length,0);
 console.log('todo bien');

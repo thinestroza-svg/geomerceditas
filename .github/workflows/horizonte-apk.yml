@@ -28,7 +28,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          for i in 1 2 3; do ./gradlew assembleRelease --no-daemon && break; [ $i = 3 ] && exit 1; sleep 60; done
           cp app/build/outputs/apk/release/app-release.apk ../Horizonte.apk
       - uses: softprops/action-gh-release@v2
         with:

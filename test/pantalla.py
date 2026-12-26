@@ -10,6 +10,8 @@ def tile(x,y):   # relieve SIMULADO
     lon=X/n*360-180; lat=np.degrees(np.arctan(np.sinh(math.pi*(1-2*Y/n))))
     e=(lon+75.5812)*110.5; m=(lat-6.2442)*110.6
     h=1500+1100*(1-np.exp(-(e/9)**2))+250*np.sin(e/3.1+m/5)+200*np.sin(m/3.3-e/7)+120*np.sin(e*1.1)*np.sin(m*.9)
+    r=np.hypot(e,m)
+    for d0,alt,an in ((3,130,.5),(7,520,.8),(14,1300,1.6),(28,3300,3)): h=(h if d0>3 else h*0+1500)+(alt*(1+.35*np.sin(e/2+m/1.3+d0)))*np.exp(-((r-d0-.6*np.sin(m/2))/an)**2)
     v=h+32768
     a=np.dstack([v//256,v%256//1,(v%1)*256//1]).astype('uint8'); b=io.BytesIO(); Image.fromarray(a).save(b,'PNG'); return b.getvalue()
 els=[{"type":"node","lat":6.30,"lon":-75.40,"tags":{"natural":"peak","name":"Pico de prueba <b>A</b>","ele":"3100"}},
@@ -48,7 +50,7 @@ async def main():
         if n['o']==1: return await r.fulfill(status=504,headers={'Access-Control-Allow-Origin':'*'})
         await r.fulfill(json={"elements":els},headers={'Access-Control-Allow-Origin':'*'})
     await c.route('**/elevation-tiles-prod/**',s3); await c.route('**/api/interpreter',ov)
-    await pg.goto('http://127.0.0.1:8123/'); await pg.screenshot(path='/tmp/1.png')
+    await pg.add_init_script('window.__segRevision=4');await pg.goto('http://127.0.0.1:8123/'); await pg.screenshot(path='/tmp/1.png')
     await pg.click('#empezar')
     ori="(a)=>{for(let i=0;i<60;i++){const e=new DeviceOrientationEvent('deviceorientationabsolute',{alpha:a[0],beta:a[1],gamma:a[2],absolute:true});dispatchEvent(e)}}"
     await pg.wait_for_function("__horizonte.rel && document.getElementById('estado').textContent==''",timeout=30000)
@@ -63,7 +65,10 @@ async def main():
     await pg.click('#restablecer'); await pg.click('#listo')
     r=await pg.evaluate(SIM); print({k:(v if isinstance(v,bool) else round(v,2)) for k,v in r.items()})
     assert r['inicio']<.5 and r['saltos']<4 and abs(r['brujula_mala'])>9 and r['fijada']<.5 and r['tras_girar']<1 and r['refrescada']<1.5 and r['suelta']
-    await pg.wait_for_timeout(300); await pg.screenshot(path='/tmp/r.png'); await pg.click('#modo'); await pg.wait_for_timeout(300)
+    await pg.wait_for_timeout(300); 
+    for nn in (4,1,0):
+        await pg.evaluate(f"__horizonte.cfg.lineas={nn}"); await pg.wait_for_timeout(200); await pg.screenshot(path=f'/tmp/l{nn}.png')
+    await pg.evaluate("__horizonte.cfg.lineas=4"); await pg.click('#modo'); await pg.wait_for_timeout(300)
     await pg.screenshot(path='/tmp/4.png')
     k=await pg.evaluate("(()=>{const c=__horizonte.cajas[0];return [c.x+c.w/2,c.y+20,c.o.l.n]})()"); await pg.mouse.click(k[0],k[1])
     t=await pg.inner_text('#ficha'); print(repr(t)); assert k[2] in t; await pg.screenshot(path='/tmp/5.png'); await pg.click('#cerrarFicha')
@@ -75,6 +80,12 @@ async def main():
         await pg.click(f'[data-capa={k}]'); assert k not in (await pg.evaluate(tipos)).split(',')
     await pg.click('[data-capa=sol]'); assert await pg.evaluate("__horizonte.objetos.length")==0; await pg.wait_for_timeout(200); await pg.screenshot(path='/tmp/off.png')
     for k in ('poblado','pico','rio','sitio','sol'): await pg.click(f'[data-capa={k}]')
+    REV='''async([dh,dv])=>{const t0=performance.now();setTimeout(()=>dispatchEvent(new DeviceMotionEvent('devicemotion',{rotationRate:{alpha:0,beta:0,gamma:0}})),50);document.getElementById('revisar').click();
+      while(performance.now()-t0<4600){const m=(performance.now()-t0)/60000;
+       for(const [t,a] of [['deviceorientation',false],['deviceorientationabsolute',true]])dispatchEvent(new DeviceOrientationEvent(t,{alpha:200-dh*m,beta:85+dv*m,gamma:0,absolute:a}));
+       await new Promise(r=>setTimeout(r,20))}return document.getElementById('informe').textContent}'''
+    x=await pg.evaluate(REV,[0,0]); print(x); assert 'El giroscopio está estable' in x and 'inclinación está estable' in x
+    x=await pg.evaluate(REV,[9,5]); print(x); assert 'giroscopio se corre' in x and 'inclinación se corre' in x and '9,0°' in x and '5,0°' in x
     await pg.click('#menu'); await pg.fill('#buscar','guatap'); await pg.screenshot(path='/tmp/6.png'); await pg.click('#cerrar')
     # sin señal: reabrir debe funcionar con lo guardado
     modo['red']=False; antes=dict(n); await pg.reload(); await pg.click('#empezar')

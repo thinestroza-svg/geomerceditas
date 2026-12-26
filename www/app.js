@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id), lienzo = $('lienzo'), g = lienzo.getContext('2d'), video = $('video');
   const COLOR = { poblado: '#ffd45e', pico: '#ff9b70', rio: '#6fd0ff', sitio: '#e3a8ff' };
   const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-  const cfg = Object.assign({ poblado: true, pico: true, rio: true, sitio: true, sol: true, km: 40, veredas: false, tapados: false, fov: 66, dAz: 0, dEl: 0 },
+  const cfg = Object.assign({ poblado: true, pico: true, rio: true, sitio: true, sol: true, km: 40, lineas: 4, veredas: false, tapados: false, fov: 66, dAz: 0, dEl: 0 },
     (() => { try { return JSON.parse(localStorage.cfg || '{}'); } catch (e) { return {}; } })(),
     { dAz: 0 });   // el error de la brújula cambia de un sitio a otro: no se arrastra de una salida a la siguiente
   const guardar = () => { try { localStorage.cfg = JSON.stringify(cfg); } catch (e) {} };
@@ -269,7 +269,21 @@
       g.fillStyle = c; g.fillRect(0, 0, W, H);
       if (rel) for (let b = Geo.BANDAS.length - 1; b >= 0; b--)
         if (perfil(ej, F, rel.banda[b], true)) { g.fillStyle = mezcla([36, 84, 58], [150, 184, 196], b / 4); g.fill(); }
-    } else if (rel) {
+    } else if (rel && cfg.lineas) {
+      if (rel.n !== cfg.lineas) { rel.n = cfg.lineas; rel.vista = Geo.escoger(rel.filos, cfg.lineas - 1); }
+      g.lineJoin = g.lineCap = 'round';
+      for (const c of rel.vista) {
+        g.beginPath(); let antes = false, hay = false, suma = 0;
+        for (let i = 0; i < c.a.length; i++) {
+          const p = Geo.proyectar(ej, (c.k0 + i) * 360 / Geo.N, c.a[i] + cfg.dEl, F, W, H); suma += c.d[i];
+          if (!p || p[0] < -W || p[0] > 2 * W) { antes = false; continue; }
+          if (antes) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]);
+          antes = hay = true;
+        }
+        if (!hay) continue;
+        g.lineWidth = 4; g.strokeStyle = ajustando ? '#0009' : '#0005'; g.stroke();
+        g.lineWidth = ajustando ? 2.2 : 1.5; g.strokeStyle = mezcla([255, 226, 110], [190, 245, 200], Math.min(1, suma / c.d.length / 25000)); g.stroke();
+      }
       if (perfil(ej, F, rel.banda[Geo.BANDAS.length - 1])) {
         g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = ajustando ? '#0008' : '#0003'; g.stroke();
         g.lineWidth = ajustando ? 2.5 : 1.2; g.strokeStyle = ajustando ? '#fff' : '#ffffffa0'; g.stroke();
@@ -393,6 +407,7 @@
   // ---------- Opciones ----------
   function pintarOpciones() {
     $('km').value = cfg.km; $('kmTxt').textContent = cfg.km + ' km'; $('veredas').checked = cfg.veredas; $('tapados').checked = cfg.tapados;
+    $('lineas').value = cfg.lineas; $('linTxt').textContent = cfg.lineas || 'ninguna';
     $('desde').textContent = aqui ? 'Ahora: ' + (aqui.nombre || '') + (rel ? `, a ${miles(rel.h0 - 2)} m de altura` : '') : 'Aún sin ubicación';
     const z = Datos.zonas().length; $('zonas').textContent = z ? `Zonas guardadas: ${z}.` : '';
   }
@@ -401,6 +416,49 @@
   $('km').oninput = e => { cfg.km = +e.target.value; $('kmTxt').textContent = cfg.km + ' km'; };
   $('km').onchange = () => { guardar(); calcular(); };
   for (const k of ['veredas', 'tapados']) $(k).onchange = e => { cfg[k] = e.target.checked; guardar(); calcular(); };
+  $('lineas').oninput = e => { cfg.lineas = +e.target.value; $('linTxt').textContent = cfg.lineas || 'ninguna'; guardar(); };
+
+  // Mide cuánto se corre cada sensor con el celular quieto
+  const SEG = window.__segRevision || 30;
+  $('revisar').onclick = () => {
+    const R = { giro: [], abs: [] }, t0 = performance.now(); let gir = false; $('revisar').disabled = true;
+    const mov = e => { const r = e.rotationRate; if (r && r.alpha != null) gir = true; };
+    const ori = e => {
+      if (e.alpha == null) return;
+      const s = R[e.absolute || e.type === 'deviceorientationabsolute' ? 'abs' : 'giro'], b = Geo.ejesSensor(e.alpha, e.beta, e.gamma, 0);
+      s.ref = s.ref || b;
+      s.push([(performance.now() - t0) / 1000, Geo.corto(Geo.giroEntre(s.ref, b)), Math.asin(Math.max(-1, Math.min(1, b.f[2]))) / Geo.RAD]);
+    };
+    addEventListener('devicemotion', mov); addEventListener('deviceorientation', ori); addEventListener('deviceorientationabsolute', ori);
+    const reloj = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      if (t < SEG) { $('informe').textContent = `Midiendo… ${Math.ceil(SEG - t)} s`; return; }
+      clearInterval(reloj); removeEventListener('devicemotion', mov); removeEventListener('deviceorientation', ori); removeEventListener('deviceorientationabsolute', ori);
+      $('revisar').disabled = false;
+      // Compara el promedio del primer y del último quinto de la prueba (los primeros segundos no cuentan: el toque mueve el celular)
+      const medir = s => {
+        const v = s.filter(q => q[0] > SEG * .1); if (v.length < 2) return null;
+        const pr = (d, h, i) => { const x = v.filter(q => q[0] >= SEG * d && q[0] <= SEG * h); return x.length ? x.reduce((a, q) => a + q[i], 0) / x.length : null; };
+        const f = i => { const a = pr(.1, .3, i), b = pr(.8, 1, i); return a == null || b == null ? 0 : (b - a) / (SEG * .7) * 60; };
+        const am = i => Math.max(...v.map(q => q[i])) - Math.min(...v.map(q => q[i]));
+        return { h: f(1), v: f(2), ah: am(1), av: am(2) };
+      };
+      const n = x => Math.abs(x).toFixed(1).replace('.', ','), G = medir(R.giro), B = medir(R.abs), L = [];
+      L.push(gir ? 'Giroscopio: el celular lo reporta.' : 'Giroscopio: el celular no lo reporta.');
+      if (G) L.push(`Sin brújula: se corrió ${n(G.h)}° por minuto en horizontal y ${n(G.v)}° en vertical.`);
+      else L.push('Sin brújula: no llegaron datos con cambios. Puede ser que esté perfectamente quieto o que no haya sensor.');
+      if (B) L.push(`Con brújula: se corrió ${n(B.h)}° por minuto en horizontal y ${n(B.v)}° en vertical.`);
+      const X = G || B;
+      if (!X) L.push('No se pudo medir. Repite la prueba.');
+      else if (X.av > 4 || G && G.ah > 25) L.push('Parece que el celular se movió. Repite la prueba.');
+      else {
+        L.push(Math.abs(X.v) > 1 ? 'La inclinación se corre estando quieto: es un problema de los sensores.' : 'La inclinación está estable: si los nombres se descuadran hacia arriba o abajo, corrige el ángulo de la cámara en Ajustar.');
+        if (G && gir) L.push(Math.abs(G.h) > 2 ? 'El giroscopio se corre estando quieto.' : 'El giroscopio está estable.');
+        if (B && Math.abs(B.h) > 4) L.push('La brújula se está corriendo: aléjate de metales y calíbrala moviendo el celular en forma de ocho.');
+      }
+      $('informe').textContent = L.join('\n');
+    }, 250);
+  };
   $('gps').onclick = () => { $('opciones').hidden = true; seguirGPS(); };
   $('recargar').onclick = () => { $('opciones').hidden = true; if (aqui) cargar(aqui); else seguirGPS(); };
   const irA = o => { fijo = true; elegir(null); $('opciones').hidden = true; $('buscar').value = ''; $('hallados').textContent = ''; if (camara) apagarCamara(); cargar(o); };

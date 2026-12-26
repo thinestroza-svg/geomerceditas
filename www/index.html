@@ -41,7 +41,7 @@ small{color:#ffffffb8;font-size:14px}
   <div id="estado" role="status"></div>
   <div id="ficha" class="hoja" hidden><h2></h2><p></p><div class="fila"><button id="verMapa">Abrir en mapa</button><button id="cerrarFicha">Cerrar</button></div></div>
   <div id="ajuste" class="hoja" hidden>
-    <div>Arrastra hasta que la línea blanca coincida con las montañas.</div>
+    <div>Arrastra hasta que las líneas coincidan con las montañas. La blanca es el horizonte.</div>
     <label for="fov">Si los nombres se abren o se cierran frente al paisaje, corrige el ángulo de la cámara:</label><input id="fov" type="range" min="45" max="90" step="0.5">
     <div class="fila"><button id="restablecer">Restablecer</button><button id="listo" class="pri">Listo</button></div>
   </div>
@@ -68,6 +68,8 @@ small{color:#ffffffb8;font-size:14px}
   <input id="km" type="range" min="5" max="60" step="5" aria-label="Distancia máxima en kilómetros">
   <label><input id="veredas" type="checkbox"> Mostrar también veredas y caseríos</label>
   <label><input id="tapados" type="checkbox"> Mostrar también lo que tapan las montañas</label>
+  <h2>Líneas de montañas en la cámara: <span id="linTxt"></span></h2>
+  <input id="lineas" type="range" min="0" max="4" step="1" aria-label="Cantidad de líneas de montañas">
   <h2>Mirar desde</h2>
   <small id="desde"></small>
   <button id="gps" class="sec">Usar mi ubicación</button>
@@ -76,6 +78,10 @@ small{color:#ffffffb8;font-size:14px}
   <h2>Llevar una zona sin señal</h2>
   <small>Elige arriba el lugar del paseo mientras tengas internet y espera a que termine de cargar. Queda guardado en el celular. <span id="zonas"></span></small>
   <button id="recargar" class="sec">Volver a cargar esta zona</button>
+  <h2>Revisar sensores</h2>
+  <small>Apoya el celular contra algo firme, toca el botón y no lo muevas durante 30 segundos.</small>
+  <button id="revisar" class="sec">Empezar revisión</button>
+  <p id="informe" role="status" style="white-space:pre-line"></p>
   <button id="cerrar" class="pri" style="margin-top:24px">Volver al paisaje</button>
   <p><small>Poblados: GeoNames (CC BY). Picos, ríos, sitios y demás poblados: © colaboradores de OpenStreetMap (ODbL). Relieve: Terrain Tiles de Mapzen en AWS (SRTM y otras fuentes).</small></p>
 </div></div>
