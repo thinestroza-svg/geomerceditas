@@ -14,7 +14,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff}
 #abajo{position:fixed;inset:auto 0 0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px;pointer-events:none}
 #abajo>*{pointer-events:auto}
 .fila{display:flex;gap:8px}.fila>button{flex:1}
-#capas{gap:6px}#capas button{padding:0 2px;font-size:15px}
+#capas,#acciones{gap:6px}#acciones button{padding:0 2px;font-size:15px}#capas button{padding:0 2px;font-size:15px}
 [data-capa]{border-bottom:4px solid #ffffff30;color:#ffffffa0}
 [data-capa][aria-pressed=false]{text-decoration:line-through;background:#10202b99}
 [data-capa][aria-pressed=true]{color:#fff;border-color:var(--c)}
@@ -52,7 +52,7 @@ small{color:#ffffffb8;font-size:14px}
     <button data-capa="sitio" style="--c:var(--sitio)">Sitios</button>
     <button data-capa="sol" style="--c:var(--sol)">Sol</button>
   </div>
-  <div class="fila" id="acciones"><button id="modo">Panorama</button><button id="ajustar">Ajustar</button><button id="menu">Opciones</button></div>
+  <div class="fila" id="acciones"><button id="modo">Panorama</button><button id="refrescar">Refrescar</button><button id="ajustar">Ajustar</button><button id="menu">Opciones</button></div>
 </div>
 
 <div id="inicio" class="velo"><div>

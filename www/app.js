@@ -3,11 +3,12 @@
   const COLOR = { poblado: '#ffd45e', pico: '#ff9b70', rio: '#6fd0ff', sitio: '#e3a8ff' };
   const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
   const cfg = Object.assign({ poblado: true, pico: true, rio: true, sitio: true, sol: true, km: 40, veredas: false, tapados: false, fov: 66, dAz: 0, dEl: 0 },
-    (() => { try { return JSON.parse(localStorage.cfg || '{}'); } catch (e) { return {}; } })());
+    (() => { try { return JSON.parse(localStorage.cfg || '{}'); } catch (e) { return {}; } })(),
+    { dAz: 0 });   // el error de la brújula cambia de un sitio a otro: no se arrastra de una salida a la siguiente
   const guardar = () => { try { localStorage.cfg = JSON.stringify(cfg); } catch (e) {} };
 
   let aqui = null, fijo = false, rel = null, lugares = [], objetos = [], centroDatos = null, decl = 0;
-  let sensor = null, crudo = null, manual = { az: 0, el: 0 }, camara = false, ajustando = false;
+  let crudo = null, manual = { az: 0, el: 0 }, camara = false, ajustando = false;
   let cajas = [], elegido = null, W = 0, H = 0, cargando = 0, aviso = '', falta = false;
 
   const estado = t => { aviso = t; $('estado').textContent = t; };
@@ -140,9 +141,37 @@
   }
 
   // ---------- Sensores ----------
+  // El giroscopio (orientación relativa) da el movimiento: es estable pero no sabe dónde está el norte.
+  // La brújula (absoluta) da el norte, pero se corre con metales e imanes. Por eso la brújula solo corrige
+  // despacio al giroscopio y, cuando la persona ajusta la vista, deja de corregirlo ("fijada").
+  let relativo = null, tRel = 0, tAbs = 0, norte = null, tNorte = 0, rapidez = 0, fijada = false;
+  function refrescar() { norte = null; crudo = null; fijada = false; cfg.dAz = 0; }
   function orientacion(e) {
-    if (e.alpha == null || !(e.absolute || e.type === 'deviceorientationabsolute')) return;
-    const giro = screen.orientation ? screen.orientation.angle : 0, n = Geo.ejesSensor(e.alpha, e.beta, e.gamma, giro);
+    if (e.alpha == null) return;
+    const t = performance.now(), base = Geo.ejesSensor(e.alpha, e.beta, e.gamma, 0);
+    const giro = screen.orientation ? screen.orientation.angle : 0;
+    if (e.absolute || e.type === 'deviceorientationabsolute') {
+      const dt = Math.min(.5, (t - tAbs) / 1000); tAbs = t;
+      if (!relativo || t - tRel > 1000) {                   // celular sin giroscopio: solo brújula
+        if (!fijada || !relativo) mostrar(Geo.ejesSensor(e.alpha, e.beta, e.gamma, giro));
+        return;
+      }
+      const g0 = Geo.giroEntre(relativo, base);
+      if (norte == null) { norte = g0; tNorte = t; }
+      else if (!fijada && rapidez < 20) norte += Geo.corto(g0 - norte) * Math.min(1, dt / (t - tNorte < 3000 ? .7 : 25));
+      return;
+    }
+    if (relativo) {
+      const paso = Math.abs(Geo.giroEntre(relativo, base)), dt = Math.max(.004, (t - tRel) / 1000);
+      if (t - tRel > 1000 || paso > 40) {                   // el sensor se reinició: su referencia ya no sirve
+        const estaba = fijada; norte = null; crudo = null; fijada = false;
+        if (estaba) { cfg.dAz = 0; nota('La vista se reorientó con la brújula. Si hace falta, toca Ajustar.'); }
+      } else rapidez += (paso / dt - rapidez) * .2;
+    }
+    relativo = base; tRel = t;
+    if (norte != null) mostrar(Geo.girar(Geo.ejesSensor(e.alpha, e.beta, e.gamma, giro), norte));
+  }
+  function mostrar(n) {
     if (crudo) {                                  // suavizado: fuerte si está quieto, suave si se mueve rápido
       const dif = Math.hypot(...n.f.map((v, i) => v - crudo.f[i])), k = Math.min(1, .08 + dif * 4);
       const mez = q => crudo[q].map((v, i) => v + (n[q][i] - v) * k);
@@ -150,19 +179,14 @@
       if (nf > .1) {
         const F = f.map(v => v / nf), du = u[0] * F[0] + u[1] * F[1] + u[2] * F[2];
         const U = u.map((v, i) => v - du * F[i]), nu = Math.hypot(...U) || 1; U.forEach((v, i) => U[i] = v / nu);
-        n.f = F; n.u = U; n.r = [F[1] * U[2] - F[2] * U[1], F[2] * U[0] - F[0] * U[2], F[0] * U[1] - F[1] * U[0]];
+        n = { f: F, u: U, r: [F[1] * U[2] - F[2] * U[1], F[2] * U[0] - F[0] * U[2], F[0] * U[1] - F[1] * U[0]] };
       }
     }
     crudo = n;
-    if (!sensor) { sensor = true; manual.az = Geo.rumbo(n); }
   }
-  // La brújula del celular da el norte magnético: se corrige la declinación más el ajuste manual
-  function ejes() {
-    if (!camara || !crudo) return Geo.ejesManual(manual.az, manual.el);
-    const c = (decl + cfg.dAz) * Geo.RAD, co = Math.cos(c), si = Math.sin(c);
-    const q = v => [v[0] * co + v[1] * si, -v[0] * si + v[1] * co, v[2]];
-    return { r: q(crudo.r), u: q(crudo.u), f: q(crudo.f) };
-  }
+  function nota(t) { if (aviso) return; estado(t); setTimeout(() => { if (aviso === t) estado(''); }, 4000); }
+  // La brújula da el norte magnético: se corrige la declinación más el ajuste manual
+  const ejes = () => !camara || !crudo ? Geo.ejesManual(manual.az, manual.el) : Geo.girar(crudo, decl + cfg.dAz);
   async function encenderCamara() {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false,
@@ -179,7 +203,7 @@
   }
   function pintarModo() {
     video.hidden = !camara; $('modo').textContent = camara ? 'Panorama' : 'Cámara';
-    $('ajustar').hidden = !camara;
+    $('ajustar').hidden = $('refrescar').hidden = !camara;
   }
 
   function seguirGPS() {
@@ -257,18 +281,25 @@
     const techo = 64 + (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sup')) || 0);
     const piso = $('abajo').getBoundingClientRect().top - 6, usadas = dibujarSol(ej, F), nuevas = [], alto = 40;
     let n = 0;
-    const lista = elegido ? [elegido].concat(objetos.filter(o => o !== elegido)) : objetos;
+    const orden = objetos.slice().sort((a, b) => (b.peso + (b.puesta ? 8 : 0)) - (a.peso + (a.puesta ? 8 : 0)));
+    for (const o of objetos) o.antes = o.puesta, o.puesta = false;
+    const lista = elegido ? [elegido].concat(orden.filter(o => o !== elegido)) : orden;
     for (const o of lista) {
-      if (n >= 16) break;
+      if (n >= 12) break;
       const p = Geo.proyectar(ej, o.az, o.ang + (camara ? cfg.dEl : 0), F, W, H);
       if (!p || p[0] < 4 || p[0] > W - 4 || p[1] < techo - 30 || p[1] > H) continue;
       g.font = '600 15px system-ui,Roboto,sans-serif'; const w1 = g.measureText(o.l.n).width;
       g.font = '12px system-ui,Roboto,sans-serif';
       const sub = km(o.d) + (o.l.t === 'pico' && o.h ? ' · ' + miles(o.h) + ' m' : ''), w = Math.min(W - 8, Math.max(w1, g.measureText(sub).width) + 32);
       const x = Math.max(4, Math.min(W - w - 4, p[0] - w / 2));
-      let y = Math.min(p[1] - 26, piso) - alto;
-      while (y > techo && usadas.some(u => x < u.x + u.w + 4 && x + w + 4 > u.x && y < u.y + (u.h || alto) + 4 && y + alto + 4 > u.y)) y -= 11;
+      const y0 = Math.min(p[1] - 26, piso) - alto;
+      const choca = (y, m) => usadas.some(u => x < u.x + u.w + m && x + w + m > u.x && y < u.y + (u.h || alto) + m && y + alto + m > u.y);
+      // conserva la altura que ya tenía, salvo que haya sitio de sobra más abajo
+      let y = o.antes && o.sube && !choca(y0 - o.sube, 2) && choca(y0, 16) && y0 - o.sube > techo ? y0 - o.sube : y0;
+      while (y > techo && choca(y, y === y0 ? 4 : 2)) y -= 11;
       if (y <= techo) continue;
+      const meta = y0 - y; o.sube = o.antes ? o.sube + (meta - o.sube) * .3 : meta; if (Math.abs(meta - o.sube) < 1) o.sube = meta;
+      o.puesta = true; y = y0 - o.sube;
       const c = { x, y, w, o, p, sub }; usadas.push(c); nuevas.push(c); n++;
     }
     cajas = nuevas;
@@ -353,9 +384,11 @@
   });
   $('modo').onclick = () => camara ? apagarCamara() : encenderCamara();
   const ajuste = s => { ajustando = s; $('ajuste').hidden = !s; $('capas').hidden = $('acciones').hidden = s; $('fov').value = cfg.fov; guardar(); };
-  $('ajustar').onclick = () => ajuste(true); $('listo').onclick = () => ajuste(false);
+  $('ajustar').onclick = () => { fijada = true; ajuste(true); };
+  $('listo').onclick = () => { ajuste(false); nota('Vista fijada. Si se corre, toca Refrescar.'); };
+  $('refrescar').onclick = () => { refrescar(); nota('Vista reorientada con la brújula.'); };
   $('fov').oninput = e => { cfg.fov = +e.target.value; };
-  $('restablecer').onclick = () => { cfg.fov = 66; cfg.dAz = cfg.dEl = 0; $('fov').value = 66; guardar(); };
+  $('restablecer').onclick = () => { refrescar(); fijada = true; cfg.fov = 66; cfg.dEl = 0; $('fov').value = 66; guardar(); };
 
   // ---------- Opciones ----------
   function pintarOpciones() {
@@ -389,12 +422,11 @@
   addEventListener('online', () => { if (falta && aqui) cargar(aqui); });
   $('empezar').onclick = async () => {
     $('inicio').hidden = true; $('abajo').hidden = false;
-    addEventListener('deviceorientationabsolute', orientacion);
-    if (!('ondeviceorientationabsolute' in window)) addEventListener('deviceorientation', orientacion);
+    addEventListener('deviceorientationabsolute', orientacion); addEventListener('deviceorientation', orientacion);
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     requestAnimationFrame(cuadro);
     await encenderCamara();                                // un permiso a la vez
     seguirGPS();
   };
-  window.__horizonte = { get objetos() { return objetos; }, get rel() { return rel; }, get cajas() { return cajas; }, ejes, manual, cfg };
+  window.__horizonte = { get objetos() { return objetos; }, get rel() { return rel; }, get cajas() { return cajas; }, get fijada() { return fijada; }, ejes, manual, cfg };
 })();

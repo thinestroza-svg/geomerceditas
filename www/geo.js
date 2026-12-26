@@ -91,6 +91,17 @@ const Geo = (() => {
     const c = Math.cos(t), s = Math.sin(t);
     return { r: X.map((v, i) => c * v - s * Y[i]), u: X.map((v, i) => s * v + c * Y[i]), f: Zv.map(v => -v) };
   }
+  // Giro horizontal (grados, sentido del reloj) que lleva los ejes a hasta los ejes b
+  function giroEntre(a, b) {
+    let cruz = 0, punto = 0;
+    for (const k of ['r', 'u', 'f']) { cruz += a[k][1] * b[k][0] - a[k][0] * b[k][1]; punto += a[k][0] * b[k][0] + a[k][1] * b[k][1]; }
+    return Math.atan2(cruz, punto) / RAD;
+  }
+  const corto = a => mod(a + 180) - 180;
+  function girar(e, grados) {
+    const c = Math.cos(grados * RAD), s = Math.sin(grados * RAD), q = v => [v[0] * c + v[1] * s, -v[0] * s + v[1] * c, v[2]];
+    return { r: q(e.r), u: q(e.u), f: q(e.f) };
+  }
   function ejesManual(az, el) {
     const a = az * RAD, e = el * RAD, sa = Math.sin(a), ca = Math.cos(a), se = Math.sin(e), ce = Math.cos(e);
     return { r: [ca, -sa, 0], u: [-sa * se, -ca * se, ce], f: [sa * ce, ca * ce, se] };
@@ -138,7 +149,7 @@ const Geo = (() => {
     const v = pts.filter(p => p.ve);
     return { pts, sale: v[0], pone: v[v.length - 1] };
   }
-  return { sol, horizonte, recorrido, RAD, Z, N, BANDAS, tiles, mod, dist, azimut, destino, angulo, altura, teselas, barrer, visible,
+  return { giroEntre, corto, girar, sol, horizonte, recorrido, RAD, Z, N, BANDAS, tiles, mod, dist, azimut, destino, angulo, altura, teselas, barrer, visible,
     ejesSensor, ejesManual, proyectar, rumbo };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;

@@ -21,6 +21,18 @@ els+=[{"type":"way","center":{"lat":6.262,"lon":-75.53},"tags":{"natural":"water
  {"type":"node","lat":6.236,"lon":-75.545,"tags":{"tourism":"viewpoint","name":"Mirador de prueba"}}]
 for i,e in enumerate(els): e['id']=i
 els.append(dict(els[0]))
+SIM='''async()=>{ // celular: giroscopio firme, brújula que se va corriendo; rumbo real = 90
+  const A=(d)=>((360-d)%360+360)%360, ev=(ty,az,ab)=>dispatchEvent(new DeviceOrientationEvent(ty,{alpha:A(az),beta:90,gamma:0,absolute:ab}));
+  const dec=declinacion(6.2442,-75.5812), pausa=()=>new Promise(r=>setTimeout(r,10)), r=()=>Geo.corto(Geo.rumbo(__horizonte.ejes())-90);
+  const correr=async(n,err,real=()=>90)=>{let peor=0;for(let i=0;i<n;i++){const v=real(i);ev('deviceorientation',v-200,false);ev('deviceorientationabsolute',v-dec+err(i),true);await pausa();if(i>n/2)peor=Math.max(peor,Math.abs(Geo.corto(Geo.rumbo(__horizonte.ejes())-v)))}return peor};
+  const o={}; document.getElementById('refrescar').click();
+  o.inicio=await correr(150,()=>0);
+  o.saltos=await correr(200,i=>25*Math.sin(i/6));             // brújula loca ±25°
+  document.getElementById('refrescar').click(); await correr(60,()=>12); o.brujula_mala=r();
+  document.getElementById('ajustar').click(); __horizonte.cfg.dAz-=r(); document.getElementById('listo').click();
+  o.fijada=await correr(400,i=>12+i/8);                       // la brújula se corre 50° más
+  await correr(100,i=>62,i=>90+i*.6); await correr(100,i=>62,i=>150-i*.6); o.tras_girar=await correr(40,()=>62);
+  document.getElementById('refrescar').click(); o.refrescada=await correr(120,()=>0); o.suelta=!__horizonte.fijada; return o}'''
 async def main():
   async with async_playwright() as p:
     b=await p.chromium.launch(args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
@@ -48,7 +60,10 @@ async def main():
     await pg.screenshot(path='/tmp/2.png')
     await pg.click('#ajustar'); await pg.mouse.move(200,400); await pg.mouse.down(); await pg.mouse.move(260,420,steps=5); await pg.mouse.up()
     print('ajuste',await pg.evaluate("[__horizonte.cfg.dAz,__horizonte.cfg.dEl]")); await pg.screenshot(path='/tmp/3.png')
-    await pg.click('#restablecer'); await pg.click('#listo'); await pg.click('#modo'); await pg.wait_for_timeout(300)
+    await pg.click('#restablecer'); await pg.click('#listo')
+    r=await pg.evaluate(SIM); print({k:(v if isinstance(v,bool) else round(v,2)) for k,v in r.items()})
+    assert r['inicio']<.5 and r['saltos']<4 and abs(r['brujula_mala'])>9 and r['fijada']<.5 and r['tras_girar']<1 and r['refrescada']<1.5 and r['suelta']
+    await pg.wait_for_timeout(300); await pg.screenshot(path='/tmp/r.png'); await pg.click('#modo'); await pg.wait_for_timeout(300)
     await pg.screenshot(path='/tmp/4.png')
     k=await pg.evaluate("(()=>{const c=__horizonte.cajas[0];return [c.x+c.w/2,c.y+20,c.o.l.n]})()"); await pg.mouse.click(k[0],k[1])
     t=await pg.inner_text('#ficha'); print(repr(t)); assert k[2] in t; await pg.screenshot(path='/tmp/5.png'); await pg.click('#cerrarFicha')
