@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Horizonte</title>
+<style>
+:root{--noche:#10202b;--tinta:#f4f7f5;--poblado:#ffd45e;--pico:#ff9b70;--rio:#6fd0ff;--sitio:#e3a8ff;--sol:#fff08a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--noche);color:var(--tinta);font:16px/1.4 system-ui,Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+video,canvas{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover}canvas{touch-action:none}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border:0;border-radius:14px;background:#10202bd9;padding:0 14px}
+button:focus-visible,input:focus-visible{outline:3px solid #fff}
+#abajo{position:fixed;inset:auto 0 0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px;pointer-events:none}
+#abajo>*{pointer-events:auto}
+.fila{display:flex;gap:8px}.fila>button{flex:1}
+#capas{gap:6px}#capas button{padding:0 2px;font-size:15px}
+[data-capa]{border-bottom:4px solid #ffffff30;color:#ffffffa0}
+[data-capa][aria-pressed=false]{text-decoration:line-through;background:#10202b99}
+[data-capa][aria-pressed=true]{color:#fff;border-color:var(--c)}
+#estado{justify-self:center;background:#10202bd9;border-radius:12px;padding:6px 14px;font-size:14px;text-align:center}
+#estado:empty{display:none}
+.hoja{background:#10202bf5;border-radius:18px;padding:16px}
+#ficha h2{margin:0 0 4px;font-size:22px;line-height:1.15}#ficha p{margin:0 0 12px}
+.velo{position:fixed;inset:0;background:var(--noche);overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 20px 32px}
+.velo>div{max-width:520px;margin:auto}
+.velo h1{font-size:34px;line-height:1.05;margin:0 0 12px}.velo h2{font-size:19px;margin:26px 0 8px}
+.pri{background:var(--poblado);color:#10202b;font-weight:700;width:100%}
+.sec{background:#ffffff1c;width:100%;margin-top:10px}
+label{display:flex;gap:12px;align-items:center;min-height:48px}input[type=checkbox]{width:24px;height:24px;flex:none}
+input[type=range]{width:100%;height:44px;accent-color:var(--poblado)}
+input[type=search]{width:100%;min-height:48px;border-radius:12px;border:2px solid #ffffff50;background:#ffffff14;padding:0 12px}
+#hallados button{display:block;width:100%;text-align:left;background:#ffffff14;margin-top:6px}
+small{color:#ffffffb8;font-size:14px}
+[hidden]{display:none!important}
+</style></head><body>
+<video id="video" playsinline muted autoplay></video>
+<canvas id="lienzo"></canvas>
+
+<div id="abajo" hidden>
+  <div id="estado" role="status"></div>
+  <div id="ficha" class="hoja" hidden><h2></h2><p></p><div class="fila"><button id="verMapa">Abrir en mapa</button><button id="cerrarFicha">Cerrar</button></div></div>
+  <div id="ajuste" class="hoja" hidden>
+    <div>Arrastra hasta que la línea blanca coincida con las montañas.</div>
+    <label for="fov">Si los nombres se abren o se cierran frente al paisaje, corrige el ángulo de la cámara:</label><input id="fov" type="range" min="45" max="90" step="0.5">
+    <div class="fila"><button id="restablecer">Restablecer</button><button id="listo" class="pri">Listo</button></div>
+  </div>
+  <div class="fila" id="capas">
+    <button data-capa="poblado" style="--c:var(--poblado)">Poblados</button>
+    <button data-capa="pico" style="--c:var(--pico)">Picos</button>
+    <button data-capa="rio" style="--c:var(--rio)">Ríos</button>
+    <button data-capa="sitio" style="--c:var(--sitio)">Sitios</button>
+    <button data-capa="sol" style="--c:var(--sol)">Sol</button>
+  </div>
+  <div class="fila" id="acciones"><button id="modo">Panorama</button><button id="ajustar">Ajustar</button><button id="menu">Opciones</button></div>
+</div>
+
+<div id="inicio" class="velo"><div>
+  <h1>Horizonte</h1>
+  <p>Apunta la cámara al paisaje y mira cómo se llaman los pueblos, los cerros, los ríos y los sitios de interés que tienes al frente, y por dónde pasa el sol en junio, en diciembre y hoy.</p>
+  <p>La app te pedirá permiso para usar la cámara y tu ubicación. La primera vez en cada zona necesita internet; después queda guardada para usarla sin señal.</p>
+  <button id="empezar" class="pri">Empezar</button>
+</div></div>
+
+<div id="opciones" class="velo" hidden><div>
+  <h1>Opciones</h1>
+  <h2>Distancia máxima: <span id="kmTxt"></span></h2>
+  <input id="km" type="range" min="5" max="60" step="5" aria-label="Distancia máxima en kilómetros">
+  <label><input id="veredas" type="checkbox"> Mostrar también veredas y caseríos</label>
+  <label><input id="tapados" type="checkbox"> Mostrar también lo que tapan las montañas</label>
+  <h2>Mirar desde</h2>
+  <small id="desde"></small>
+  <button id="gps" class="sec">Usar mi ubicación</button>
+  <p><input id="buscar" type="search" placeholder="Pueblo o coordenadas (6.24, -75.58)" aria-label="Buscar pueblo o coordenadas"></p>
+  <div id="hallados"></div>
+  <h2>Llevar una zona sin señal</h2>
+  <small>Elige arriba el lugar del paseo mientras tengas internet y espera a que termine de cargar. Queda guardado en el celular. <span id="zonas"></span></small>
+  <button id="recargar" class="sec">Volver a cargar esta zona</button>
+  <button id="cerrar" class="pri" style="margin-top:24px">Volver al paisaje</button>
+  <p><small>Poblados: GeoNames (CC BY). Picos, ríos, sitios y demás poblados: © colaboradores de OpenStreetMap (ODbL). Relieve: Terrain Tiles de Mapzen en AWS (SRTM y otras fuentes).</small></p>
+</div></div>
+<script src="mag.js"></script><script src="poblados.js"></script><script src="geo.js"></script><script src="datos.js"></script><script src="app.js"></script>
+</body></html>

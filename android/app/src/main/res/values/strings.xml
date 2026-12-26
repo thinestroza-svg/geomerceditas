@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Horizonte</string>
+    <string name="title_activity_main">Horizonte</string>
+    <string name="package_name">co.tomas.horizonte</string>
+    <string name="custom_url_scheme">co.tomas.horizonte</string>
+</resources>

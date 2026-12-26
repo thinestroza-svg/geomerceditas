@@ -1,0 +1,11 @@
+{
+  "name": "horizonte",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/mag.js --bundle --format=iife --minify --target=chrome61 --outfile=www/mag.js",
+    "test": "node test/geo.test.js"
+  },
+  "dependencies": { "@capacitor/android": "6.2.1", "@capacitor/core": "6.2.1" },
+  "devDependencies": { "@capacitor/cli": "6.2.1", "esbuild": "^0.21.5", "geomagnetism": "0.2.0" }
+}
