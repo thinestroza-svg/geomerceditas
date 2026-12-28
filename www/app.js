@@ -350,6 +350,11 @@
       // conserva la altura que ya tenía, salvo que haya sitio de sobra más abajo
       let y = o.antes && o.sube && !choca(y0 - o.sube, 2) && choca(y0, 16) && y0 - o.sube > techo ? y0 - o.sube : y0;
       while (y > techo && choca(y, y === y0 ? 4 : 2)) y -= 11;
+      if (y <= techo && des) {                      // un lugar buscado nunca se omite: si no cabe arriba, va abajo
+        y = p[1] + 16; while (y < piso - alto && choca(y, 2)) y += 11;
+        o.puesta = false; o.sube = 0;
+        const c = { x, y: Math.min(y, piso - alto), w, o, p, sub, abajo: true }; usadas.push(c); nuevas.push(c); continue;
+      }
       if (y <= techo) continue;
       const meta = y0 - y; o.sube = o.antes ? o.sube + (meta - o.sube) * .3 : meta; if (Math.abs(meta - o.sube) < 1) o.sube = meta;
       o.puesta = true; y = y0 - o.sube;
@@ -360,7 +365,7 @@
       if (c.lado) continue;
       g.globalAlpha = c.o.ve || c.o.l.color ? 1 : .55; g.strokeStyle = '#0006'; g.lineWidth = 3.5;
       const x = Math.max(c.x + 8, Math.min(c.x + c.w - 8, c.p[0]));
-      g.beginPath(); g.moveTo(x, c.y + alto); g.lineTo(c.p[0], c.p[1]); g.stroke();
+      g.beginPath(); g.moveTo(x, c.abajo ? c.y : c.y + alto); g.lineTo(c.p[0], c.p[1]); g.stroke();
       g.strokeStyle = color(c.o); g.lineWidth = 1.5; g.stroke();
       g.fillStyle = color(c.o); g.beginPath(); g.arc(c.p[0], c.p[1], 3.5, 0, 7); g.fill();
     }

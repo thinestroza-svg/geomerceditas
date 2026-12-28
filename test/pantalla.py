@@ -104,6 +104,10 @@ async def main():
     await pg.screenshot(path='/tmp/b1.png'); D=await pg.evaluate("__horizonte.destinos.map(o=>[o.l.n,Math.round(o.d/1000),Math.round(o.az),+o.ang.toFixed(1),o.ve,o.l.color])"); print(D)
     d={q[0]:q for q in D}; assert len(D)==5 and len({q[5] for q in D})==5 and abs(d['Madrid'][1]-8020)<60 and abs(d['Cali'][1]-330)<15 and 195<d['Cali'][2]<205 and abs(d['Rionegro'][1]-25)<2
     await pg.click('#cerrarBuscar'); await pg.evaluate("__horizonte.manual.az=100;__horizonte.manual.el=0"); await pg.wait_for_timeout(400); await pg.screenshot(path='/tmp/b2.png')
+    for z in range(0,360,15):
+        await pg.evaluate(f"__horizonte.manual.az={z}"); await pg.wait_for_timeout(120)
+        q=await pg.evaluate("[__horizonte.cajas.filter(c=>c.o.l.t=='destino').length, (()=>{const C=__horizonte.cajas;let n=0;C.forEach((a,i)=>C.slice(i+1).forEach(b=>{if((a.o.l.color||b.o.l.color)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+38&&b.y<a.y+38)n++}));return n})()]"); assert q==[5,0],(z,q)
+    await pg.evaluate("__horizonte.manual.az=100"); await pg.wait_for_timeout(300)
     k=await pg.evaluate("(()=>{const c=__horizonte.cajas.find(c=>c.o.l.n=='Cali');return [c.x+c.w/2,c.y+20,c.lado]})()"); assert k[2]==1
     await pg.mouse.click(k[0],k[1]); await pg.wait_for_timeout(300); assert abs(await pg.evaluate("__horizonte.manual.az")-d['Cali'][2])<1; await pg.screenshot(path='/tmp/b3.png'); await pg.click('#cerrarFicha')
     await pg.evaluate("__horizonte.manual.el=60"); await pg.wait_for_timeout(300); assert await pg.evaluate("__horizonte.cajas.some(c=>c.o.l.n=='Cali')"); await pg.evaluate("__horizonte.manual.el=0")
