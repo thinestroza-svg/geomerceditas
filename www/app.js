@@ -356,7 +356,7 @@
         const c = { x, y: Math.min(y, piso - alto), w, o, p, sub, abajo: true }; usadas.push(c); nuevas.push(c); continue;
       }
       if (y <= techo) continue;
-      const meta = y0 - y; o.sube = o.antes ? o.sube + (meta - o.sube) * .3 : meta; if (Math.abs(meta - o.sube) < 1) o.sube = meta;
+      const meta = y0 - y; o.sube = o.antes && !des ? o.sube + (meta - o.sube) * .3 : meta; if (Math.abs(meta - o.sube) < 1) o.sube = meta;
       o.puesta = true; y = y0 - o.sube;
       const c = { x, y, w, o, p, sub }; usadas.push(c); nuevas.push(c); if (!des) n++;
     }

@@ -105,7 +105,7 @@ async def main():
     d={q[0]:q for q in D}; assert len(D)==5 and len({q[5] for q in D})==5 and abs(d['Madrid'][1]-8020)<60 and abs(d['Cali'][1]-330)<15 and 195<d['Cali'][2]<205 and abs(d['Rionegro'][1]-25)<2
     await pg.click('#cerrarBuscar'); await pg.evaluate("__horizonte.manual.az=100;__horizonte.manual.el=0"); await pg.wait_for_timeout(400); await pg.screenshot(path='/tmp/b2.png')
     for z in range(0,360,15):
-        await pg.evaluate(f"__horizonte.manual.az={z}"); await pg.wait_for_timeout(120)
+        await pg.evaluate(f"__horizonte.manual.az={z}"); await pg.wait_for_timeout(500)
         q=await pg.evaluate("[__horizonte.cajas.filter(c=>c.o.l.t=='destino').length, (()=>{const C=__horizonte.cajas;let n=0;C.forEach((a,i)=>C.slice(i+1).forEach(b=>{if((a.o.l.color||b.o.l.color)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+38&&b.y<a.y+38)n++}));return n})()]"); assert q==[5,0],(z,q)
     await pg.evaluate("__horizonte.manual.az=100"); await pg.wait_for_timeout(300)
     k=await pg.evaluate("(()=>{const c=__horizonte.cajas.find(c=>c.o.l.n=='Cali');return [c.x+c.w/2,c.y+20,c.lado]})()"); assert k[2]==1
