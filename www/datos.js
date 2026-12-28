@@ -136,5 +136,17 @@ const Datos = (() => {
     for (const [n, l, p] of osm.rios) L.push({ t: 'rio', n, l, p });
     return L;
   }
-  return { RADIO, relieve, lugares, unir, resumir, consulta, zonas, norm };
+  // Busca un lugar o dirección en cualquier parte del mundo. Solo cuando la persona toca el botón
+  // (las reglas de uso de Nominatim no permiten consultar mientras se escribe).
+  async function buscar(texto, cerca) {
+    try {
+      const j = await (await traer('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&q=' + encodeURIComponent(texto), {}, 12000)).json();
+      if (j.length) return j.map(r => { const p = r.display_name.split(', '); return { n: r.name || p[0], sub: p.slice(1).join(', '), lat: +r.lat, lon: +r.lon }; });
+    } catch (e) { /* se intenta con el otro servicio */ }
+    const c = cerca ? `&lat=${cerca.lat.toFixed(2)}&lon=${cerca.lon.toFixed(2)}` : '';
+    const j = await (await traer('https://photon.komoot.io/api/?limit=6&q=' + encodeURIComponent(texto) + c, {}, 12000)).json();
+    return j.features.map(f => { const q = f.properties; return { n: q.name || [q.street, q.housenumber].filter(Boolean).join(' ') || texto,
+      sub: [q.city, q.state, q.country].filter(Boolean).join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }; });
+  }
+  return { buscar, RADIO, relieve, lugares, unir, resumir, consulta, zonas, norm };
 })();

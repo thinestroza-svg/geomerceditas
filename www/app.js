@@ -1,8 +1,9 @@
 (() => {
   const $ = id => document.getElementById(id), lienzo = $('lienzo'), g = lienzo.getContext('2d'), video = $('video');
   const COLOR = { poblado: '#ffd45e', pico: '#ff9b70', rio: '#6fd0ff', sitio: '#e3a8ff' };
+  const TONOS = ['#ff6fae', '#8dff7a', '#ffb02e', '#5ef2e0', '#c9b6ff'], MAX = 5, color = o => o.l.color || COLOR[o.l.t];
   const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-  const cfg = Object.assign({ poblado: true, pico: true, rio: true, sitio: true, sol: true, km: 40, lineas: 4, veredas: false, tapados: false, fov: 66, dAz: 0, dEl: 0 },
+  const cfg = Object.assign({ poblado: true, pico: true, rio: true, sitio: true, sol: true, km: 40, lineas: 4, destinos: [], veredas: false, tapados: false, fov: 66, dAz: 0, dEl: 0 },
     (() => { try { return JSON.parse(localStorage.cfg || '{}'); } catch (e) { return {}; } })(),
     { dAz: 0 });   // el error de la brújula cambia de un sitio a otro: no se arrastra de una salida a la siguiente
   const guardar = () => { try { localStorage.cfg = JSON.stringify(cfg); } catch (e) {} };
@@ -12,7 +13,7 @@
   let cajas = [], elegido = null, W = 0, H = 0, cargando = 0, aviso = '', falta = false;
 
   const estado = t => { aviso = t; $('estado').textContent = t; };
-  const km = d => d < 1000 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace('.', ',') + ' km';
+  const km = d => d < 1000 ? Math.round(d / 10) * 10 + ' m' : (d < 10000 ? (d / 1000).toFixed(1).replace('.', ',') : miles(d / 1000)) + ' km';
   const miles = n => Math.round(n).toString().replace(/\B(?=(\d{3})+$)/g, '.');
 
   // ---------- Carga de la zona ----------
@@ -93,9 +94,26 @@
     return us.map(u => ({ x: u[0] - u[2] / 2, y: u[1] - 10, w: u[2], h: 20 }));   // para que los nombres no los tapen
   }
 
+  // Lugares buscados: se muestran siempre, aunque los tape el relieve o estén muy lejos
+  let destinos = [];
+  function calcularDestinos() {
+    destinos = !aqui ? [] : cfg.destinos.map(q => {
+      const d = Geo.dist(aqui, q), az = Geo.azimut(aqui, q), alto = q.h || Geo.altura(q.lat, q.lon) + 10;
+      let ang = 0, ve = false;
+      if (rel) {
+        const cima = Geo.horizonte(rel, az);
+        ang = d < Datos.RADIO && isFinite(alto) ? Geo.angulo(alto, Math.max(d, 30), rel.h0) : -90;
+        ve = ang > -90 && Geo.visible(rel, az, d, ang, .15);
+        if (!ve) ang = cima;                       // tapado: se señala sobre el horizonte, en su dirección
+      }
+      return { l: { t: 'destino', n: q.n, color: q.color, clase: q.sub }, d, az, ang, ve, h: q.h, lat: q.lat, lon: q.lon };
+    });
+    if (elegido && elegido.l.t === 'destino') elegir(destinos.find(o => o.lat === elegido.lat && o.lon === elegido.lon) || null);
+  }
+
   // Qué se ve desde aquí, en qué dirección y con qué importancia
   function calcular() {
-    objetos = []; calcularSol();
+    objetos = []; calcularSol(); calcularDestinos();
     if (!aqui) return;
     const h0 = rel ? rel.h0 : 0, tope = cfg.km * 1000;
     const mirar = (lat, lon, h, tol) => {
@@ -199,7 +217,7 @@
   function apagarCamara() {
     if (crudo) { manual.az = Geo.rumbo(ejes()); manual.el = 0; }
     if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
-    video.srcObject = null; camara = false; ajustando = false; $('ajuste').hidden = true; pintarModo();
+    video.srcObject = null; camara = false; ajustando = false; $('irBuscar').hidden = false; $('ajuste').hidden = true; pintarModo();
   }
   function pintarModo() {
     video.hidden = !camara; $('modo').textContent = camara ? 'Panorama' : 'Cámara';
@@ -249,9 +267,14 @@
   function marca(t, x, y, s) {
     g.beginPath();
     if (t === 'pico') { g.moveTo(x, y - s); g.lineTo(x + s, y + s * .8); g.lineTo(x - s, y + s * .8); g.closePath(); g.fill(); }
-    else if (t === 'poblado') g.arc(x, y, s * .85, 0, 7), g.fill();
+    else if (t === 'poblado' || t === 'destino') g.arc(x, y, s * .85, 0, 7), g.fill();
     else if (t === 'sitio') { g.moveTo(x, y - s * 1.1); g.lineTo(x + s * 1.1, y); g.lineTo(x, y + s * 1.1); g.lineTo(x - s * 1.1, y); g.closePath(); g.fill(); }
     else { g.lineWidth = 2.5; g.moveTo(x - s, y); g.bezierCurveTo(x - s * .4, y - s * 1.3, x + s * .4, y + s * 1.3, x + s, y); g.stroke(); }
+  }
+  function recortar(t, an) {
+    if (g.measureText(t).width <= an) return t;
+    while (t.length > 3 && g.measureText(t + '…').width > an) t = t.slice(0, -1);
+    return t.trim() + '…';
   }
   function redondo(x, y, w, h, r) {
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
@@ -294,17 +317,33 @@
     // Etiquetas: primero las importantes; cada una busca un hueco libre hacia arriba
     const techo = 64 + (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sup')) || 0);
     const piso = $('abajo').getBoundingClientRect().top - 6, usadas = dibujarSol(ej, F), nuevas = [], alto = 40;
+    if (!ajustando) usadas.push({ x: W - 90, y: techo, w: 90, h: 52 });   // sitio del botón Buscar
     let n = 0;
     const orden = objetos.slice().sort((a, b) => (b.peso + (b.puesta ? 8 : 0)) - (a.peso + (a.puesta ? 8 : 0)));
     for (const o of objetos) o.antes = o.puesta, o.puesta = false;
-    const lista = elegido ? [elegido].concat(orden.filter(o => o !== elegido)) : orden;
+    const lista = destinos.concat(elegido && elegido.l.t !== 'destino' ? [elegido] : [], orden.filter(o => o !== elegido));
+    const lados = [[], []];                        // lugares buscados que quedan fuera de la pantalla
+    if (!ajustando) for (const o of destinos) {
+      const v = Geo.corto(o.az - az), p = Geo.proyectar(ej, o.az, Geo.corto(o.ang), F, W, H);
+      o.fuera = Math.abs(v) > 60 || !p || p[0] < 4 || p[0] > W - 4;
+      if (o.fuera) lados[v < 0 ? 0 : 1].push([Math.abs(v), o]);
+    }
+    lados.forEach((L, der) => L.sort((a, b) => a[0] - b[0]).forEach(([v, o], i) => {
+      g.font = '600 15px system-ui,Roboto,sans-serif'; const w1 = g.measureText(o.l.n).width;
+      g.font = '12px system-ui,Roboto,sans-serif'; const sub = `${km(o.d)} · gira ${Math.round(v)}°`;
+      const w = Math.min(W * .47, Math.max(w1, g.measureText(sub).width) + 38), y = techo + 56 + i * 46;
+      const c = { x: der ? W - w - 6 : 6, y, w, o, sub, lado: der ? 1 : -1 };
+      if (y + alto < piso) { usadas.push(c); nuevas.push(c); }
+    }));
     for (const o of lista) {
-      if (n >= 12) break;
+      const des = o.l.t === 'destino';
+      if (des ? o.fuera || ajustando : n >= 12) continue;
       const p = Geo.proyectar(ej, o.az, o.ang + (camara ? cfg.dEl : 0), F, W, H);
+      if (p && des) p[1] = Math.max(techo + 100, Math.min(piso, p[1]));   // que no se pierda si miras al cielo o al suelo
       if (!p || p[0] < 4 || p[0] > W - 4 || p[1] < techo - 30 || p[1] > H) continue;
       g.font = '600 15px system-ui,Roboto,sans-serif'; const w1 = g.measureText(o.l.n).width;
       g.font = '12px system-ui,Roboto,sans-serif';
-      const sub = km(o.d) + (o.l.t === 'pico' && o.h ? ' · ' + miles(o.h) + ' m' : ''), w = Math.min(W - 8, Math.max(w1, g.measureText(sub).width) + 32);
+      const sub = km(o.d) + (des && !o.ve && rel ? ' · detrás del relieve' : '') + (o.l.t === 'pico' && o.h ? ' · ' + miles(o.h) + ' m' : ''), w = Math.min(W - 8, Math.max(w1, g.measureText(sub).width) + 32);
       const x = Math.max(4, Math.min(W - w - 4, p[0] - w / 2));
       const y0 = Math.min(p[1] - 26, piso) - alto;
       const choca = (y, m) => usadas.some(u => x < u.x + u.w + m && x + w + m > u.x && y < u.y + (u.h || alto) + m && y + alto + m > u.y);
@@ -314,24 +353,30 @@
       if (y <= techo) continue;
       const meta = y0 - y; o.sube = o.antes ? o.sube + (meta - o.sube) * .3 : meta; if (Math.abs(meta - o.sube) < 1) o.sube = meta;
       o.puesta = true; y = y0 - o.sube;
-      const c = { x, y, w, o, p, sub }; usadas.push(c); nuevas.push(c); n++;
+      const c = { x, y, w, o, p, sub }; usadas.push(c); nuevas.push(c); if (!des) n++;
     }
     cajas = nuevas;
     for (const c of nuevas) {
-      g.globalAlpha = c.o.ve ? 1 : .55; g.strokeStyle = '#0006'; g.lineWidth = 3.5;
+      if (c.lado) continue;
+      g.globalAlpha = c.o.ve || c.o.l.color ? 1 : .55; g.strokeStyle = '#0006'; g.lineWidth = 3.5;
       const x = Math.max(c.x + 8, Math.min(c.x + c.w - 8, c.p[0]));
       g.beginPath(); g.moveTo(x, c.y + alto); g.lineTo(c.p[0], c.p[1]); g.stroke();
-      g.strokeStyle = COLOR[c.o.l.t]; g.lineWidth = 1.5; g.stroke();
-      g.fillStyle = COLOR[c.o.l.t]; g.beginPath(); g.arc(c.p[0], c.p[1], 3.5, 0, 7); g.fill();
+      g.strokeStyle = color(c.o); g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = color(c.o); g.beginPath(); g.arc(c.p[0], c.p[1], 3.5, 0, 7); g.fill();
     }
     for (const c of nuevas) {
-      g.globalAlpha = c.o.ve ? 1 : .7;
+      g.globalAlpha = c.o.ve || c.o.l.color ? 1 : .7;
+      const tx = c.lado === 1 ? c.x + 10 : c.x + (c.lado ? 28 : 25), an = c.w - (c.lado ? 38 : 30);
       redondo(c.x, c.y, c.w, alto, 10); g.fillStyle = '#10202be8'; g.fill();
-      if (c.o === elegido) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
-      g.fillStyle = g.strokeStyle = COLOR[c.o.l.t]; marca(c.o.l.t, c.x + 13, c.y + alto / 2, 6);
+      if (c.o === elegido || c.o.l.color) { g.strokeStyle = c.o === elegido ? '#fff' : c.o.l.color; g.lineWidth = 2; g.stroke(); }
+      g.fillStyle = g.strokeStyle = color(c.o); 
+      if (c.lado) {                                 // flecha hacia el lado al que hay que girar
+        const fx = c.lado < 0 ? c.x + 8 : c.x + c.w - 8, m = c.y + alto / 2;
+        g.beginPath(); g.moveTo(fx, m); g.lineTo(fx - c.lado * 12, m - 9); g.lineTo(fx - c.lado * 12, m + 9); g.closePath(); g.fill();
+      } else marca(c.o.l.t, c.x + 13, c.y + alto / 2, 6);
       g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = '600 15px system-ui,Roboto,sans-serif';
-      g.fillText(c.o.l.n, c.x + 25, c.y + 17, c.w - 30);
-      g.fillStyle = '#d5dedc'; g.font = '12px system-ui,Roboto,sans-serif'; g.fillText(c.sub, c.x + 25, c.y + 33, c.w - 30);
+      g.fillText(recortar(c.o.l.n, an), tx, c.y + 17, an);
+      g.fillStyle = '#d5dedc'; g.font = '12px system-ui,Roboto,sans-serif'; g.fillText(c.sub, tx, c.y + 33, an);
     }
     g.globalAlpha = 1;
 
@@ -345,6 +390,11 @@
       const m = Geo.mod(a), pr = m % 45 === 0; g.globalAlpha = pr ? 1 : .6;
       g.font = pr ? '700 17px system-ui,Roboto,sans-serif' : '12px system-ui,Roboto,sans-serif';
       g.fillText(pr ? PUNTOS[m / 45] : m + '°', x, y0 + 16);
+    }
+    g.globalAlpha = 1;
+    for (const o of destinos) {
+      const x = W / 2 + Geo.corto(o.az - az) * esc; if (x < 0 || x > W) continue;
+      g.fillStyle = o.l.color; g.beginPath(); g.arc(x, techo - 12, 5, 0, 7); g.fill();
     }
     g.globalAlpha = 1; g.fillStyle = COLOR.poblado; g.beginPath(); g.moveTo(W / 2 - 6, techo - 6); g.lineTo(W / 2 + 6, techo - 6); g.lineTo(W / 2, techo - 15); g.fill();
     if (camara && !crudo) { g.fillStyle = '#fff'; g.font = '14px system-ui'; g.fillText('Esperando la brújula. Desliza para girar.', W / 2, techo + 22); }
@@ -375,14 +425,15 @@
   lienzo.addEventListener('pointerup', soltar); lienzo.addEventListener('pointercancel', soltar);
 
   function elegir(o) {
+    if (o && o.fuera && (!camara || !crudo)) { manual.az = o.az; manual.el = 0; }   // en panorama, gira hasta el lugar
     elegido = o; $('ficha').hidden = !o; $('capas').hidden = $('acciones').hidden = !!o;
     if (!o) return;
     $('ficha').querySelector('h2').textContent = o.l.n;
-    const tipo = { pico: 'Pico', sitio: o.l.clase, rio: 'Río', poblado: o.l.vereda ? 'Vereda o caserío' : 'Centro poblado' }[o.l.t];
+    const tipo = { pico: 'Pico', sitio: o.l.clase, destino: o.l.clase || 'Lugar buscado', rio: 'Río', poblado: o.l.vereda ? 'Vereda o caserío' : 'Centro poblado' }[o.l.t];
     const partes = [tipo, `a ${km(o.d)} hacia el ${PUNTOS[Math.round(o.az / 45) % 8]} (${Math.round(o.az) % 360}°)`];
     if (o.l.t === 'pico' && o.h) partes.push(miles(o.h) + ' m de altura');
     if (o.l.t === 'poblado' && o.l.pob) partes.push('unos ' + miles(o.l.pob) + ' habitantes en el casco urbano');
-    if (!o.ve) partes.push('tapado por el relieve');
+    if (!o.ve && rel) partes.push('tapado por el relieve');
     $('ficha').querySelector('p').textContent = partes.join(' · ');
   }
   $('cerrarFicha').onclick = () => elegir(null);
@@ -397,12 +448,80 @@
     b.onclick = () => { cfg[k] = !cfg[k]; p(); guardar(); calcular(); };
   });
   $('modo').onclick = () => camara ? apagarCamara() : encenderCamara();
-  const ajuste = s => { ajustando = s; $('ajuste').hidden = !s; $('capas').hidden = $('acciones').hidden = s; $('fov').value = cfg.fov; guardar(); };
+  const ajuste = s => { ajustando = s; $('irBuscar').hidden = s; $('ajuste').hidden = !s; $('capas').hidden = $('acciones').hidden = s; $('fov').value = cfg.fov; guardar(); };
   $('ajustar').onclick = () => { fijada = true; ajuste(true); };
   $('listo').onclick = () => { ajuste(false); nota('Vista fijada. Si se corre, toca Refrescar.'); };
   $('refrescar').onclick = () => { refrescar(); nota('Vista reorientada con la brújula.'); };
   $('fov').oninput = e => { cfg.fov = +e.target.value; };
   $('restablecer').onclick = () => { refrescar(); fijada = true; cfg.fov = 66; cfg.dEl = 0; $('fov').value = 66; guardar(); };
+
+  // ---------- Buscador ----------
+  const NOMBRE = { pico: 'Pico', rio: 'Río', poblado: 'Centro poblado' };
+  let consulta = 0;
+  function pintarDestinos() {
+    const L = cfg.destinos, caja = $('destinos'); caja.textContent = '';
+    $('cuantos').textContent = L.length ? `Tus lugares (${L.length} de ${MAX})` : 'Aún no has agregado lugares';
+    L.forEach(q => {
+      const f = document.createElement('div'), i = document.createElement('i'), t = document.createElement('div'), s = document.createElement('small'), b = document.createElement('button');
+      f.className = 'destino'; i.style.background = q.color; t.textContent = q.n; b.textContent = 'Quitar'; b.setAttribute('aria-label', 'Quitar ' + q.n);
+      s.style.display = 'block';
+      s.textContent = aqui ? `${km(Geo.dist(aqui, q))} hacia el ${PUNTOS[Math.round(Geo.azimut(aqui, q) / 45) % 8]}` : 'Esperando tu ubicación';
+      t.append(s); f.append(i, t, b); caja.append(f);
+      b.onclick = () => { if (elegido && elegido.l.t === 'destino') elegir(null); cfg.destinos = cfg.destinos.filter(z => z !== q); guardar(); calcularDestinos(); pintarDestinos(); };
+    });
+  }
+  function agregar(q) {
+    const L = cfg.destinos, aviso = $('avisoBuscar');
+    if (L.some(z => Geo.dist(z, q) < 100 && z.n === q.n)) aviso.textContent = `${q.n} ya está en tu lista.`;
+    else if (L.length >= MAX) { aviso.textContent = `Ya tienes ${MAX} lugares. Quita uno para agregar otro.`; return; }
+    else {
+      L.push({ n: q.n, sub: q.sub || '', lat: q.lat, lon: q.lon, h: q.h || 0, color: TONOS.find(c => !L.some(z => z.color === c)) });
+      guardar(); calcularDestinos(); aviso.textContent = `Agregado: ${q.n}.`;
+    }
+    $('lugar').value = ''; $('resultados').textContent = ''; pintarDestinos();
+  }
+  function pintarResultados(L) {
+    const caja = $('resultados'); caja.textContent = '';
+    for (const q of L) {
+      const b = document.createElement('button'), s = document.createElement('small'); b.type = 'button'; b.textContent = q.n;
+      s.textContent = [q.sub, aqui && 'a ' + km(Geo.dist(aqui, q))].filter(Boolean).join(' · '); b.append(s); b.onclick = () => agregar(q); caja.append(b);
+    }
+  }
+  const coordenadas = t => {
+    const c = t.match(/^(-?\d+(?:\.\d+)?)[,;\s]+(-?\d+(?:\.\d+)?)$/);
+    return c && Math.abs(c[1]) < 85 && Math.abs(c[2]) <= 180 ? { n: t, sub: 'Coordenadas', lat: +c[1], lon: +c[2] } : null;
+  };
+  // Lo que ya está en el celular: funciona sin señal
+  function locales(t) {
+    const q = Datos.norm(t), L = []; if (q.length < 2) return L;
+    const nota = n => { const x = Datos.norm(n); return x === q ? 0 : x.startsWith(q) ? 1 : x.includes(q) ? 2 : 9; };
+    for (const p of POBLADOS) { const r = nota(p[0]); if (r < 9) L.push({ r, p: p[3], n: p[0], sub: 'Colombia', lat: p[1], lon: p[2] }); }
+    for (const l of lugares) {
+      const r = nota(l.n); if (r === 9 || l.t === 'poblado' && l.d != null) continue;      // los incluidos ya salieron arriba
+      let { lat, lon } = l;
+      if (l.t === 'rio') {                         // el punto más cercano del río
+        let m = Infinity; for (let i = 0; i < l.p.length; i += 2) { const d = Geo.dist(aqui, { lat: l.p[i], lon: l.p[i + 1] }); if (d < m) { m = d; lat = l.p[i]; lon = l.p[i + 1]; } }
+        if (lat == null) continue;
+      }
+      L.push({ r, p: 0, n: l.n, sub: l.t === 'sitio' ? l.clase : l.vereda ? 'Vereda o caserío' : NOMBRE[l.t], lat, lon, h: l.t === 'pico' ? l.h : 0 });
+    }
+    return L.sort((a, b) => a.r - b.r || b.p - a.p).slice(0, 8);
+  }
+  $('lugar').oninput = () => { consulta++; $('avisoBuscar').textContent = ''; const t = $('lugar').value.trim(), c = coordenadas(t); pintarResultados(c ? [c] : locales(t)); };
+  $('formBuscar').onsubmit = async e => {
+    e.preventDefault(); const t = $('lugar').value.trim(), turno = ++consulta, c = coordenadas(t);
+    if (c) return agregar(c);
+    if (t.length < 3) { $('avisoBuscar').textContent = 'Escribe al menos 3 letras.'; return; }
+    $('avisoBuscar').textContent = 'Buscando…'; $('enLinea').disabled = true;
+    try {
+      const L = await Datos.buscar(t, aqui); if (turno !== consulta) return;
+      if (L.length) pintarResultados(L);
+      $('avisoBuscar').textContent = L.length ? 'Toca el que quieres agregar.' : 'No encontré ese lugar. Prueba agregando el municipio o el país.';
+    } catch (x) { if (turno === consulta) $('avisoBuscar').textContent = 'No se pudo buscar: revisa internet. Los poblados de Colombia y los lugares de esta zona se pueden buscar sin señal.'; }
+    finally { $('enLinea').disabled = false; }
+  };
+  $('irBuscar').onclick = () => { elegir(null); $('avisoBuscar').textContent = ''; pintarDestinos(); $('buscador').hidden = false; };
+  $('cerrarBuscar').onclick = () => { $('buscador').hidden = true; document.activeElement.blur(); };
 
   // ---------- Opciones ----------
   function pintarOpciones() {
@@ -479,12 +598,12 @@
   });
   addEventListener('online', () => { if (falta && aqui) cargar(aqui); });
   $('empezar').onclick = async () => {
-    $('inicio').hidden = true; $('abajo').hidden = false;
+    $('inicio').hidden = true; $('abajo').hidden = $('irBuscar').hidden = false;
     addEventListener('deviceorientationabsolute', orientacion); addEventListener('deviceorientation', orientacion);
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     requestAnimationFrame(cuadro);
     await encenderCamara();                                // un permiso a la vez
     seguirGPS();
   };
-  window.__horizonte = { get objetos() { return objetos; }, get rel() { return rel; }, get cajas() { return cajas; }, get fijada() { return fijada; }, ejes, manual, cfg };
+  window.__horizonte = { get objetos() { return objetos; }, get rel() { return rel; }, get destinos() { return destinos; }, get cajas() { return cajas; }, get fijada() { return fijada; }, ejes, manual, cfg };
 })();

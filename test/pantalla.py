@@ -49,6 +49,12 @@ async def main():
         if not modo['red']: return await r.abort()
         if n['o']==1: return await r.fulfill(status=504,headers={'Access-Control-Allow-Origin':'*'})
         await r.fulfill(json={"elements":els},headers={'Access-Control-Allow-Origin':'*'})
+    async def nom(r):
+        if not modo['red']: return await r.abort()
+        if 'xyz' in r.request.url: return await r.fulfill(json=[],headers={'Access-Control-Allow-Origin':'*'})
+        await r.fulfill(json=[{"name":"Madrid","display_name":"Madrid, Comunidad de Madrid, España <i>","lat":"40.4168","lon":"-3.7038"}],headers={'Access-Control-Allow-Origin':'*'})
+    await c.route('**/nominatim.openstreetmap.org/**',nom)
+    await c.route('**/photon.komoot.io/**',lambda r:r.fulfill(json={'features':[]},headers={'Access-Control-Allow-Origin':'*'}) if modo['red'] else r.abort())
     await c.route('**/elevation-tiles-prod/**',s3); await c.route('**/api/interpreter',ov)
     await pg.add_init_script('window.__segRevision=4');await pg.goto('http://127.0.0.1:8123/'); await pg.screenshot(path='/tmp/1.png')
     await pg.click('#empezar')
@@ -87,10 +93,27 @@ async def main():
     x=await pg.evaluate(REV,[0,0]); print(x); assert 'El giroscopio está estable' in x and 'inclinación está estable' in x
     x=await pg.evaluate(REV,[9,5]); print(x); assert 'giroscopio se corre' in x and 'inclinación se corre' in x and '9,0°' in x and '5,0°' in x
     await pg.click('#menu'); await pg.fill('#buscar','guatap'); await pg.screenshot(path='/tmp/6.png'); await pg.click('#cerrar')
+    # buscador: 5 lugares
+    await pg.click('#irBuscar')
+    for t in ('rionegro','cali','alto de prueba','bogota'):
+        await pg.fill('#lugar',t); await pg.click('#resultados button')
+    await pg.fill('#lugar','madrid'); await pg.click('#enLinea'); await pg.wait_for_function("/Toca/.test(document.getElementById('avisoBuscar').textContent)")
+    await pg.screenshot(path='/tmp/b0.png'); await pg.click('#resultados button')
+    await pg.fill('#lugar','6.5, -75.5'); await pg.press('#lugar','Enter'); x=await pg.inner_text('#avisoBuscar'); assert 'Ya tienes 5' in x,x
+    await pg.fill('#lugar','xyzq'); await pg.click('#enLinea'); await pg.wait_for_function("/No encontré/.test(document.getElementById('avisoBuscar').textContent)"); await pg.fill('#lugar','')
+    await pg.screenshot(path='/tmp/b1.png'); D=await pg.evaluate("__horizonte.destinos.map(o=>[o.l.n,Math.round(o.d/1000),Math.round(o.az),+o.ang.toFixed(1),o.ve,o.l.color])"); print(D)
+    d={q[0]:q for q in D}; assert len(D)==5 and len({q[5] for q in D})==5 and abs(d['Madrid'][1]-8020)<60 and abs(d['Cali'][1]-330)<15 and 195<d['Cali'][2]<205 and abs(d['Rionegro'][1]-25)<2
+    await pg.click('#cerrarBuscar'); await pg.evaluate("__horizonte.manual.az=100;__horizonte.manual.el=0"); await pg.wait_for_timeout(400); await pg.screenshot(path='/tmp/b2.png')
+    k=await pg.evaluate("(()=>{const c=__horizonte.cajas.find(c=>c.o.l.n=='Cali');return [c.x+c.w/2,c.y+20,c.lado]})()"); assert k[2]==1
+    await pg.mouse.click(k[0],k[1]); await pg.wait_for_timeout(300); assert abs(await pg.evaluate("__horizonte.manual.az")-d['Cali'][2])<1; await pg.screenshot(path='/tmp/b3.png'); await pg.click('#cerrarFicha')
+    await pg.evaluate("__horizonte.manual.el=60"); await pg.wait_for_timeout(300); assert await pg.evaluate("__horizonte.cajas.some(c=>c.o.l.n=='Cali')"); await pg.evaluate("__horizonte.manual.el=0")
+    await pg.click('#irBuscar'); await pg.click('[aria-label="Quitar Cali"]'); assert await pg.evaluate("__horizonte.destinos.length")==4; await pg.click('#cerrarBuscar')
     # sin señal: reabrir debe funcionar con lo guardado
     modo['red']=False; antes=dict(n); await pg.reload(); await pg.click('#empezar')
     await pg.wait_for_function("__horizonte.rel && document.getElementById('estado').textContent==''",timeout=20000)
     print('sin red, peticiones nuevas:',{k:n[k]-antes[k] for k in n}, 'objetos',await pg.evaluate("__horizonte.objetos.length")); assert n==antes
+    assert await pg.evaluate("__horizonte.destinos.length")==4
+    await pg.click('#irBuscar'); await pg.fill('#lugar','madrid españa'); await pg.click('#enLinea'); await pg.wait_for_function("/revisa internet/.test(document.getElementById('avisoBuscar').textContent)"); await pg.click('#cerrarBuscar')
     await pg.set_viewport_size({'width':851,'height':393}); await pg.wait_for_timeout(300); await pg.screenshot(path='/tmp/7.png')
     # lugar nuevo sin red: mensaje claro
     await pg.click('#menu'); await pg.fill('#buscar','4.6, -74.08'); await pg.click('#hallados button')
